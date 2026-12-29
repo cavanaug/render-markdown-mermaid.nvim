@@ -9,6 +9,8 @@ local M = {
     timers = {},
 }
 local configs = {}
+-- A failure may be transient, such as a timeout, so do not keep it forever.
+local ERROR_RETRY_MS = 5000
 
 local function stop_timer(buf)
     local timer = M.timers[buf]
@@ -276,6 +278,26 @@ local function show_preview(buf, config, start_row, end_row, row, above, entry, 
     end)
 end
 
+local function start_render(buf, config, source, width, entry)
+    entry.failed_at = nil
+    renderer.render(config, source, width, function(result)
+        if result.ok then
+            entry.status, entry.lines, entry.notice = 'done', result.output, result.notice
+        else
+            entry.status, entry.error, entry.failed_at = 'error', result.error, vim.uv.now()
+        end
+        vim.schedule(function()
+            -- A renderer cycle may have superseded this request. Cache its
+            -- result, but never let an old backend repaint the current preview.
+            if configs[buf] == config then M.render(buf, config) end
+        end)
+    end)
+end
+
+local function retry_due(entry)
+    return entry.failed_at ~= nil and vim.uv.now() - entry.failed_at >= ERROR_RETRY_MS
+end
+
 function M.render(buf, config)
     if not vim.api.nvim_buf_is_valid(buf) or not is_supported(buf) then
         return
@@ -297,6 +319,13 @@ function M.render(buf, config)
             if source ~= '' then
                 local key = key_for(source, config, width)
                 local entry = config.cache and cache.get(key) or nil
+                if not entry then
+                    entry = { status = 'pending' }
+                    cache.set(key, entry)
+                    start_render(buf, config, source, width, entry)
+                elseif retry_due(entry) then
+                    start_render(buf, config, source, width, entry)
+                end
                 local cursor_inside = cursor_inside_block(row, start_row, end_row)
                 local replacing = config.replace and not editing and not cursor_inside
 
@@ -308,31 +337,12 @@ function M.render(buf, config)
 
                 local preview_row, preview_above = preview_anchor(config, start_row, end_row, replacing, vim.api.nvim_buf_line_count(buf))
 
-                if entry and entry.status == 'done' then
+                if entry.status == 'done' then
                     show_preview(buf, config, start_row, end_row, preview_row, preview_above,
                         entry, key, config_mod.renderer_name(config.cmd))
-                elseif entry and entry.status == 'error' then
+                elseif entry.status == 'error' then
                     render_message(buf, preview_row, config.ui.error, 'RenderMarkdownMermaidError', preview_above)
                 else
-                    if not entry then
-                        cache.set(key, { status = 'pending' })
-                        renderer.render(config, source, width, function(result)
-                            if not vim.api.nvim_buf_is_valid(buf) then
-                                return
-                            end
-                            if result.ok then
-                                cache.set(key, { status = 'done', lines = result.output, notice = result.notice })
-                            else
-                                cache.set(key, { status = 'error', error = result.error })
-                            end
-                            vim.schedule(function()
-                                -- A renderer cycle may have superseded this
-                                -- request. Cache its result, but never let an
-                                -- old backend repaint the current preview.
-                                if configs[buf] == config then M.render(buf, config) end
-                            end)
-                        end)
-                    end
                     local previous = scroll.previous(buf, start_row)
                     if previous then
                         show_preview(buf, config, start_row, end_row, preview_row, preview_above,
