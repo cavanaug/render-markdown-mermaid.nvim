@@ -217,7 +217,8 @@ end
 
 local function conceal_lines(buf, start_row, end_row)
     vim.api.nvim_buf_set_extmark(buf, M.ns, start_row, 0, {
-        end_row = end_row,
+        -- Unlike `conceal`, `conceal_lines` also hides the row the mark ends on.
+        end_row = end_row - 1,
         end_col = 0,
         conceal_lines = '',
         priority = 199,
