@@ -182,12 +182,14 @@ fences, engine cycling), and `alignment.md` (left-to-right graphs with centering
     placement = 'above', -- render above or below the raw mermaid fence while editing
     replace = false, -- visually replace the fence in normal mode when not editing that block
     cmd = { 'selkie' }, -- resolved command; omit cmd to prefer selkie, then bm, then termaid, then mermaid-ascii
-    width = nil, -- nil | false | 'auto' | number: window-width fitting (merman-cli; defaults to 'auto' when selected)
+    width = nil, -- nil | false | 'auto' | number: window-width fitting (termaid, merman-cli; defaults to 'auto' when selected)
+    min_width = 60, -- 'auto' never asks for fewer columns than this
     auto_setup_render_markdown = true,
     debounce = 150, -- milliseconds to wait before re-rendering after changes
     timeout = 2000, -- per-render subprocess timeout in milliseconds
     cache = true, -- reuse renderer output for unchanged source/options
     hide_source = false,
+    hide_while_editing = false, -- show only the source in Insert, Replace, Visual, and Select mode
     max_block_lines = 200, -- fences longer than this many lines are not rendered
     max_preview_lines = '75%', -- percentage of window height; number of rows, or false for unlimited
     center = true, -- horizontally center diagrams that fit in the available text area
@@ -221,12 +223,13 @@ If you do not set `cmd`, the plugin prefers `selkie`, then `bm`, then `termaid`,
 When `mode = 'ascii'` is set, an ASCII-capable backend (`bm`, then `termaid`, then `mermaid-ascii`) is preferred
 instead, since `selkie` always renders with Unicode box-drawing characters.
 
-`width` enables window-width fitting for renderers that support it (currently `merman-cli`). `'auto'` uses the width of
-the window showing the buffer minus the sign/number columns; a number fixes the column budget. When `cmd` is
-`merman-cli`, `width` defaults to `'auto'`: flowcharts and sequences retry a compact layout, and diagrams that still
+`width` enables window-width fitting for renderers that support it (currently `termaid` and `merman-cli`). `'auto'` uses
+the narrowest window showing the buffer minus the sign/number columns, but at least `min_width` columns; a number fixes
+the column budget. When `cmd` is either of them, `width` defaults to `'auto'`. With `merman-cli`, flowcharts and
+sequences retry a compact layout, and diagrams that still
 exceed the width fall back to a structured text report. Structured text output and fallback reports are prefixed with a
 notice line (highlighted with `RenderMarkdownMermaidNotice`, text configurable via `ui.report` and `ui.fallback`) so
-they are distinguishable from diagrams. Set `width = false` to opt out of width fitting while using `merman-cli`.
+they are distinguishable from diagrams. Set `width = false` to opt out of width fitting.
 
 `hide_source = true` will conceal the raw mermaid fence whenever your cursor is outside that fence, leaving the rendered diagram visible.
 
@@ -320,7 +323,7 @@ You can also run `:MermaidCycle` from any buffer; `:MermaidCycle!` cycles backwa
 `selkie` → `bm` → `termaid` → `mermaid-ascii` → `merman-cli` → back to `selkie`, skipping missing executables.
 The selection is session-wide: loaded Markdown/MDX previews are refreshed, but your saved configuration is not changed.
 Cached output is reused when switching back. Custom command paths/wrappers supplied in `cmd` are retained when returning
-to their backend, and explicit width settings are preserved; Merman enables automatic width fitting when width was unset.
+to their backend, and explicit width settings are preserved; termaid and Merman enable automatic width fitting when width was unset.
 
 Cycling changes the backend, not its supported diagram types: a backend that cannot render the current diagram shows
 its usual render error. Selkie still emits Unicode even with `mode = 'ascii'`. Merman may emit structured text rather

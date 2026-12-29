@@ -54,11 +54,13 @@ Default values: >
         replace = false,
         cmd = { 'selkie' },
         width = nil,
+        min_width = 60,
         auto_setup_render_markdown = true,
         debounce = 150,
         timeout = 2000,
         cache = true,
         hide_source = false,
+        hide_while_editing = false,
         max_block_lines = 200,
         max_preview_lines = '75%',
         center = true,
@@ -87,13 +89,14 @@ explicitly. When `mode = 'ascii'` is set, an ASCII-capable backend (`bm`, then
 renders with Unicode box-drawing characters.
 
 `width` enables window-width fitting for renderers that support it (currently
-`merman-cli`). `'auto'` uses the width of the window showing the buffer; a
-number fixes the column budget. When `cmd` is `merman-cli`, `width` defaults to
-`'auto'`: flowcharts and sequences retry a compact layout, and diagrams that
+`termaid` and `merman-cli`). `'auto'` uses the narrowest window showing the
+buffer, but at least `min_width` columns; a number fixes the column budget.
+When `cmd` is either of them, `width` defaults to `'auto'`. With `merman-cli`,
+flowcharts and sequences retry a compact layout, and diagrams that
 still exceed the width fall back to a structured text report. Structured text
 output and fallback reports are prefixed with a notice line (`ui.report` /
 `ui.fallback`), so they are distinguishable from diagrams. Set `width = false`
-to opt out of width fitting while using `merman-cli`.
+to opt out of width fitting.
 
 `render_markdown` is an optional passthrough table forwarded to
 |render-markdown.nvim| when this plugin auto-configures it.
@@ -104,6 +107,10 @@ the raw mermaid fence while editing. The default is `above`.
 If `replace = true`, the raw mermaid fence is visually replaced in normal mode
 whenever the cursor is outside that block. Entering that block or entering
 insert mode reveals the source again and falls back to `placement`.
+
+If `hide_while_editing = true`, Insert, Replace, Visual, and Select mode show
+the plain source without any diagram, as |render-markdown.nvim| does by
+default.
 
 `mode` controls whether text renderers use Unicode box-drawing characters
 (`unicode`) or plain ASCII fallback characters (`ascii`). The default is
@@ -218,7 +225,7 @@ and refreshes loaded Markdown/MDX previews without changing saved config.
 Only one installed renderer is a no-op; no renderers produces a warning.
 
 Cached output is reused on return to a backend. Explicit cmd paths/wrappers
-and width settings are retained. Merman enables automatic width fitting when
+and width settings are retained. termaid and Merman enable width fitting when
 width was unset. Backend coverage still applies: unsupported diagrams show
 an error, Selkie remains Unicode-only, and Merman can emit structured text.
 

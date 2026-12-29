@@ -57,6 +57,13 @@ local function setup_render_markdown()
     render_markdown.setup(opts)
 end
 
+local function set_highlights()
+    vim.api.nvim_set_hl(0, 'RenderMarkdownMermaidPending', { link = 'DiagnosticInfo', default = true })
+    vim.api.nvim_set_hl(0, 'RenderMarkdownMermaidError', { link = 'DiagnosticWarn', default = true })
+    vim.api.nvim_set_hl(0, 'RenderMarkdownMermaidNotice', { link = 'DiagnosticHint', default = true })
+    vim.api.nvim_set_hl(0, 'RenderMarkdownMermaidScroll', { link = 'DiagnosticInfo', default = true })
+end
+
 local function render_buffer(args)
     local buf = args.buf or vim.api.nvim_get_current_buf()
     if not vim.api.nvim_buf_is_valid(buf) then
@@ -77,12 +84,10 @@ function M.setup(opts)
         configured_commands[initial] = vim.deepcopy(M.config.cmd)
     end
 
-    vim.api.nvim_set_hl(0, 'RenderMarkdownMermaidPending', { link = 'DiagnosticInfo' })
-    vim.api.nvim_set_hl(0, 'RenderMarkdownMermaidError', { link = 'DiagnosticWarn' })
-    vim.api.nvim_set_hl(0, 'RenderMarkdownMermaidNotice', { link = 'DiagnosticHint' })
-    vim.api.nvim_set_hl(0, 'RenderMarkdownMermaidScroll', { link = 'DiagnosticInfo' })
+    set_highlights()
 
     local group = vim.api.nvim_create_augroup('RenderMarkdownMermaid', { clear = true })
+    vim.api.nvim_create_autocmd('ColorScheme', { group = group, callback = set_highlights })
     vim.api.nvim_create_user_command('MermaidFocus', function()
         scroll.focus(vim.api.nvim_get_current_buf())
     end, { desc = 'Toggle navigating the Mermaid diagram under the cursor', force = true })
@@ -121,6 +126,19 @@ function M.setup(opts)
         group = group,
         callback = render_buffer,
     })
+    if M.config.hide_while_editing then
+        -- Previews leave and return with the mode, so skip the debounce. The
+        -- mode itself changes only after InsertEnter, hence the schedule.
+        local function render_now(args)
+            vim.schedule(function() display.render(args.buf, M.config) end)
+        end
+        vim.api.nvim_create_autocmd({ 'InsertEnter', 'InsertLeave' }, { group = group, callback = render_now })
+        vim.api.nvim_create_autocmd('ModeChanged', {
+            group = group,
+            pattern = { '*:[vV\22sS\19]*', '[vV\22sS\19]*:*' },
+            callback = render_now,
+        })
+    end
     vim.api.nvim_create_autocmd('BufDelete', {
         group = group,
         callback = function(args)

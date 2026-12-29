@@ -9,6 +9,10 @@ local M = {
     timers = {},
 }
 local configs = {}
+-- With `cache = false`, the entries used by the last pass of each buffer.
+local uncached = {}
+-- A failure may be transient, such as a timeout, so do not keep it forever.
+local ERROR_RETRY_MS = 5000
 
 local function stop_timer(buf)
     local timer = M.timers[buf]
@@ -54,14 +58,24 @@ local function in_insert_mode()
     return mode:match('^[iR]') ~= nil
 end
 
-local function window_width(buf)
-    local win = vim.fn.win_findbuf(buf)[1]
-    if not win then
-        return nil
+local function is_editing(buf)
+    if vim.api.nvim_get_current_buf() ~= buf then return false end
+    local mode = vim.api.nvim_get_mode().mode
+    -- \22 and \19 are blockwise Visual and Select mode.
+    -- ni*: a single Normal command from Insert mode (CTRL-O).
+    return mode:match('^[iRvV\22sS\19]') ~= nil or mode:match('^ni') ~= nil
+end
+
+---Narrowest text area among the windows showing the buffer, which all share
+---the same extmarks.
+local function text_width(buf)
+    local width = nil
+    for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+        local info = vim.fn.getwininfo(win)[1]
+        local available = vim.api.nvim_win_get_width(win) - info.textoff
+        width = math.min(width or available, available)
     end
-    local info = vim.fn.getwininfo(win)
-    local textoff = info and info[1] and info[1].textoff or 0
-    return math.max(vim.api.nvim_win_get_width(win) - textoff, 20)
+    return width
 end
 
 ---Resolve the configured render width for renderers that accept one.
@@ -75,7 +89,8 @@ local function resolve_width(config, buf)
     if config.width ~= 'auto' then
         return config.width
     end
-    return window_width(buf)
+    local available = text_width(buf)
+    return available and math.max(available, config.min_width)
 end
 
 local function preview_height(config, buf, total)
@@ -96,11 +111,7 @@ end
 
 local function preview_padding(config, buf, lines)
     if not config.center then return 0 end
-    local width = vim.o.columns
-    for _, win in ipairs(vim.fn.win_findbuf(buf)) do
-        local info = vim.fn.getwininfo(win)[1]
-        width = math.min(width, vim.api.nvim_win_get_width(win) - info.textoff)
-    end
+    local width = text_width(buf) or vim.o.columns
     local widest = 0
     for _, line in ipairs(lines) do
         widest = math.max(widest, vim.fn.strdisplaywidth(line))
@@ -112,22 +123,33 @@ local function cursor_inside_block(row, start_row, end_row)
     return row and row >= start_row and row < end_row
 end
 
-local function node_text(node, buf)
-    local text = util.node_text(node, buf)
-    if text ~= '' then
-        return vim.trim(text)
+---Diagram source without the prefix of the fence's container: a list indent or
+---block quote marker is part of the content text, as a block_continuation node.
+local function fence_source(block, buf)
+    local start_row, start_col = block.content:range()
+    local lines = vim.split(util.node_text(block.content, buf), '\n', { plain = true })
+    local prefixes = {}
+    for _, node in ipairs({ block.code, block.content }) do
+        for child in node:iter_children() do
+            if child:type() == 'block_continuation' then
+                local row, _, _, end_col = child:range()
+                prefixes[row] = math.max(prefixes[row] or 0, end_col)
+            end
+        end
     end
-    local start_row, _, end_row = node:range()
-    return vim.trim(table.concat(vim.api.nvim_buf_get_lines(buf, start_row, end_row, false), '\n'))
+    for index, line in ipairs(lines) do
+        local offset = index == 1 and start_col or 0
+        lines[index] = line:sub(math.max((prefixes[start_row + index - 1] or 0) - offset, 0) + 1)
+    end
+    return vim.trim(table.concat(lines, '\n'))
 end
 
+---Encode a list: the key order of an encoded map differs between equal tables.
 local function key_for(source, config, width)
+    local cli = config.cli
     return util.hash(vim.json.encode({
-        source = source,
-        cmd = config.cmd,
-        mode = config.mode,
-        cli = config.cli,
-        width = width,
+        source, config.cmd, config.mode, width or false,
+        cli.border_padding, cli.padding_x, cli.padding_y,
     }))
 end
 
@@ -202,7 +224,8 @@ end
 
 local function conceal_lines(buf, start_row, end_row)
     vim.api.nvim_buf_set_extmark(buf, M.ns, start_row, 0, {
-        end_row = end_row,
+        -- Unlike `conceal`, `conceal_lines` also hides the row the mark ends on.
+        end_row = end_row - 1,
         end_col = 0,
         conceal_lines = '',
         priority = 199,
@@ -264,6 +287,26 @@ local function show_preview(buf, config, start_row, end_row, row, above, entry, 
     end)
 end
 
+local function start_render(buf, config, source, width, entry)
+    entry.failed_at = nil
+    renderer.render(config, source, width, function(result)
+        if result.ok then
+            entry.status, entry.lines, entry.notice = 'done', result.output, result.notice
+        else
+            entry.status, entry.error, entry.failed_at = 'error', result.error, vim.uv.now()
+        end
+        vim.schedule(function()
+            -- A renderer cycle may have superseded this request. Cache its
+            -- result, but never let an old backend repaint the current preview.
+            if configs[buf] == config then M.render(buf, config) end
+        end)
+    end)
+end
+
+local function retry_due(entry)
+    return entry.failed_at ~= nil and vim.uv.now() - entry.failed_at >= ERROR_RETRY_MS
+end
+
 function M.render(buf, config)
     if not vim.api.nvim_buf_is_valid(buf) or not is_supported(buf) then
         return
@@ -273,18 +316,32 @@ function M.render(buf, config)
 
     vim.api.nvim_buf_clear_namespace(buf, M.ns, 0, -1)
     scroll.begin(buf)
+    if config.hide_while_editing and is_editing(buf) then
+        scroll.finish(buf)
+        return
+    end
     local row = current_row(buf)
     local editing = in_insert_mode()
     local width = resolve_width(config, buf)
+    local last_used = uncached[buf] or {}
+    local used = {}
 
     for _, block in ipairs(blocks(buf)) do
         local start_row, _, end_row = block.code:range()
         local line_count = end_row - start_row
         if line_count <= config.max_block_lines then
-            local source = node_text(block.content, buf)
+            local source = fence_source(block, buf)
             if source ~= '' then
                 local key = key_for(source, config, width)
-                local entry = config.cache and cache.get(key) or nil
+                local entry = config.cache and cache.get(key) or used[key] or last_used[key]
+                if not entry then
+                    entry = { status = 'pending' }
+                    if config.cache then cache.set(key, entry) end
+                    start_render(buf, config, source, width, entry)
+                elseif retry_due(entry) then
+                    start_render(buf, config, source, width, entry)
+                end
+                used[key] = entry
                 local cursor_inside = cursor_inside_block(row, start_row, end_row)
                 local replacing = config.replace and not editing and not cursor_inside
 
@@ -296,31 +353,12 @@ function M.render(buf, config)
 
                 local preview_row, preview_above = preview_anchor(config, start_row, end_row, replacing, vim.api.nvim_buf_line_count(buf))
 
-                if entry and entry.status == 'done' then
+                if entry.status == 'done' then
                     show_preview(buf, config, start_row, end_row, preview_row, preview_above,
                         entry, key, config_mod.renderer_name(config.cmd))
-                elseif entry and entry.status == 'error' then
+                elseif entry.status == 'error' then
                     render_message(buf, preview_row, config.ui.error, 'RenderMarkdownMermaidError', preview_above)
                 else
-                    if not entry then
-                        cache.set(key, { status = 'pending' })
-                        renderer.render(config, source, width, function(result)
-                            if not vim.api.nvim_buf_is_valid(buf) then
-                                return
-                            end
-                            if result.ok then
-                                cache.set(key, { status = 'done', lines = result.output, notice = result.notice })
-                            else
-                                cache.set(key, { status = 'error', error = result.error })
-                            end
-                            vim.schedule(function()
-                                -- A renderer cycle may have superseded this
-                                -- request. Cache its result, but never let an
-                                -- old backend repaint the current preview.
-                                if configs[buf] == config then M.render(buf, config) end
-                            end)
-                        end)
-                    end
                     local previous = scroll.previous(buf, start_row)
                     if previous then
                         show_preview(buf, config, start_row, end_row, preview_row, preview_above,
@@ -332,6 +370,7 @@ function M.render(buf, config)
             end
         end
     end
+    uncached[buf] = not config.cache and used or nil
     scroll.finish(buf)
 end
 
@@ -352,6 +391,7 @@ end
 
 function M.clear(buf)
     configs[buf] = nil
+    uncached[buf] = nil
     scroll.clear(buf)
     if vim.api.nvim_buf_is_valid(buf) then
         vim.api.nvim_buf_clear_namespace(buf, M.ns, 0, -1)
