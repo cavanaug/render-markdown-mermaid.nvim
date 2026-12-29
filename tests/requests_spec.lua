@@ -56,6 +56,19 @@ cases['failed render'] = function(buf)
     expect(buf, 'diagram', 'it must be retried after the delay')
     equal(requests, 2, 'one retry must be enough')
 end
+cases['cache key'] = function(buf)
+    setup()
+    set_diagram(buf, 'A --> Key')
+    -- Keys that were added and removed earlier change the order of the others.
+    for removed = 0, 32 do
+        local cli = {}
+        for index = 1, removed do cli['removed' .. index] = 1 end
+        cli.border_padding, cli.padding_x, cli.padding_y = 1, 1, 1
+        for index = 1, removed do cli['removed' .. index] = nil end
+        display.render(buf, vim.tbl_extend('force', plugin.config, { cli = cli }))
+    end
+    equal(requests, 1, 'equal options must share one entry')
+end
 
 local failures = {}
 local buf = vim.api.nvim_get_current_buf()

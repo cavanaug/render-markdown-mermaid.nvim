@@ -135,13 +135,12 @@ local function fence_source(block, buf)
     return vim.trim(table.concat(lines, '\n'))
 end
 
+---Encode a list: the key order of an encoded map differs between equal tables.
 local function key_for(source, config, width)
+    local cli = config.cli
     return util.hash(vim.json.encode({
-        source = source,
-        cmd = config.cmd,
-        mode = config.mode,
-        cli = config.cli,
-        width = width,
+        source, config.cmd, config.mode, width or false,
+        cli.border_padding, cli.padding_x, cli.padding_y,
     }))
 end
 
