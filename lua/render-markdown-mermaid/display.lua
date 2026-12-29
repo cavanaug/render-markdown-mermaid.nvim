@@ -112,13 +112,25 @@ local function cursor_inside_block(row, start_row, end_row)
     return row and row >= start_row and row < end_row
 end
 
-local function node_text(node, buf)
-    local text = util.node_text(node, buf)
-    if text ~= '' then
-        return vim.trim(text)
+---Diagram source without the prefix of the fence's container: a list indent or
+---block quote marker is part of the content text, as a block_continuation node.
+local function fence_source(block, buf)
+    local start_row, start_col = block.content:range()
+    local lines = vim.split(util.node_text(block.content, buf), '\n', { plain = true })
+    local prefixes = {}
+    for _, node in ipairs({ block.code, block.content }) do
+        for child in node:iter_children() do
+            if child:type() == 'block_continuation' then
+                local row, _, _, end_col = child:range()
+                prefixes[row] = math.max(prefixes[row] or 0, end_col)
+            end
+        end
     end
-    local start_row, _, end_row = node:range()
-    return vim.trim(table.concat(vim.api.nvim_buf_get_lines(buf, start_row, end_row, false), '\n'))
+    for index, line in ipairs(lines) do
+        local offset = index == 1 and start_col or 0
+        lines[index] = line:sub(math.max((prefixes[start_row + index - 1] or 0) - offset, 0) + 1)
+    end
+    return vim.trim(table.concat(lines, '\n'))
 end
 
 local function key_for(source, config, width)
@@ -281,7 +293,7 @@ function M.render(buf, config)
         local start_row, _, end_row = block.code:range()
         local line_count = end_row - start_row
         if line_count <= config.max_block_lines then
-            local source = node_text(block.content, buf)
+            local source = fence_source(block, buf)
             if source ~= '' then
                 local key = key_for(source, config, width)
                 local entry = config.cache and cache.get(key) or nil

@@ -23,6 +23,8 @@ Layout tests: `nvim --headless -u NONE -l tests/preview_height_spec.lua` (percen
 
 Cycling tests: `nvim --headless -u NONE -l tests/cycle_spec.lua` checks selection/wrapping, availability, Tab navigation, command preservation, widths, cache reuse, and late callbacks. `tests/cycle_stability_spec.lua` covers retained frames, stable viewer identity, and rapid switching. Run `nvim -u NONE -c 'luafile tests/cycle_layout_spec.lua'` in a real terminal for pending-frame screen equality with treesitter/concealment and multiple fences; `MERMAID_TEST_SCROLLOFF=8` exercises source margins.
 
+Rendering tests, each run with `nvim --headless -u NONE -l tests/<name>_spec.lua`: `source` (fences in block quotes and lists).
+
 For background regressions, run `nvim -u NONE -c 'luafile tests/background_spec.lua'` in a real terminal (or agent-terminal). It checks screen attributes through the right edge for centered/left-aligned, focused, empty-row, and split-window output. `MERMAID_TEST_RESULT` optionally writes a JSON verdict for automation.
 
 ## Smoke test
