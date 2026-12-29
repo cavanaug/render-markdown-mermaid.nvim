@@ -4,6 +4,10 @@ local DEFAULT_RENDERERS = { 'selkie', 'bm', 'termaid', 'mermaid-ascii' }
 -- explicitly requests plain-ASCII output, prefer backends that honor it.
 local ASCII_RENDERERS = { 'bm', 'termaid', 'mermaid-ascii', 'selkie' }
 local ALL_RENDERERS = { 'selkie', 'bm', 'termaid', 'mermaid-ascii', 'merman-cli' }
+local WIDTH_RENDERERS = {
+    termaid = true,
+    ['merman-cli'] = true,
+}
 local VALID_MODES = {
     unicode = true,
     ascii = true,
@@ -74,7 +78,7 @@ function M.resolve_cmd(cmd, available, mode)
 end
 
 ---Normalize the configured render width. Only renderers that accept a width
----limit (merman-cli) consume it; nil disables width handling entirely.
+---limit (termaid, merman-cli) consume it; nil disables width handling entirely.
 ---@param width any
 ---@return integer|'auto'|nil
 function M.resolve_width(width)
@@ -95,6 +99,7 @@ M.default = {
     placement = 'above',
     replace = false,
     cmd = { 'selkie' },
+    min_width = 60,
     auto_setup_render_markdown = true,
     debounce = 150,
     timeout = 2000,
@@ -169,11 +174,14 @@ function M.merge(opts)
         user_width = opts.width
     end
     merged.width = M.resolve_width(merged.width)
-    -- merman-cli is the only renderer that consumes a width limit; default it
-    -- to the live window width so its compact/overflow contracts engage. An
-    -- explicit `width = false` opts out of width fitting entirely.
-    if merged.width == nil and user_width == nil and vim.fs.basename(merged.cmd[1] or '') == 'merman-cli' then
+    -- Fit the live window by default. An explicit `width = false` opts out.
+    if merged.width == nil and user_width == nil and WIDTH_RENDERERS[M.renderer_name(merged.cmd)] then
         merged.width = 'auto'
+    end
+    if type(merged.min_width) == 'number' and merged.min_width >= 1 and merged.min_width < math.huge then
+        merged.min_width = math.floor(merged.min_width)
+    else
+        merged.min_width = M.default.min_width
     end
     return merged
 end
