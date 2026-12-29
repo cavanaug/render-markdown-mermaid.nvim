@@ -271,7 +271,8 @@ end
 function M.render(config, source, width, callback)
     local command = M.command(config, width, source)
     local kind = renderer_kind(command)
-    vim.system(command, {
+    -- vim.system() throws when the executable cannot be started.
+    local started, spawn_error = pcall(vim.system, command, {
         stdin = source,
         text = true,
         timeout = config.timeout,
@@ -299,6 +300,15 @@ function M.render(config, source, width, callback)
             })
         end)
     end)
+    if not started then
+        vim.schedule(function()
+            vim.notify_once(
+                ('render-markdown-mermaid: cannot start %s; check that it is installed and in PATH'):format(command[1]),
+                vim.log.levels.WARN
+            )
+            callback({ ok = false, error = tostring(spawn_error) })
+        end)
+    end
 end
 
 return M
