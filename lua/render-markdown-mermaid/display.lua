@@ -58,14 +58,16 @@ local function in_insert_mode()
     return mode:match('^[iR]') ~= nil
 end
 
-local function window_width(buf)
-    local win = vim.fn.win_findbuf(buf)[1]
-    if not win then
-        return nil
+---Narrowest text area among the windows showing the buffer, which all share
+---the same extmarks.
+local function text_width(buf)
+    local width = nil
+    for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+        local info = vim.fn.getwininfo(win)[1]
+        local available = vim.api.nvim_win_get_width(win) - info.textoff
+        width = math.min(width or available, available)
     end
-    local info = vim.fn.getwininfo(win)
-    local textoff = info and info[1] and info[1].textoff or 0
-    return math.max(vim.api.nvim_win_get_width(win) - textoff, 20)
+    return width
 end
 
 ---Resolve the configured render width for renderers that accept one.
@@ -79,7 +81,8 @@ local function resolve_width(config, buf)
     if config.width ~= 'auto' then
         return config.width
     end
-    return window_width(buf)
+    local available = text_width(buf)
+    return available and math.max(available, config.min_width)
 end
 
 local function preview_height(config, buf, total)
@@ -100,11 +103,7 @@ end
 
 local function preview_padding(config, buf, lines)
     if not config.center then return 0 end
-    local width = vim.o.columns
-    for _, win in ipairs(vim.fn.win_findbuf(buf)) do
-        local info = vim.fn.getwininfo(win)[1]
-        width = math.min(width, vim.api.nvim_win_get_width(win) - info.textoff)
-    end
+    local width = text_width(buf) or vim.o.columns
     local widest = 0
     for _, line in ipairs(lines) do
         widest = math.max(widest, vim.fn.strdisplaywidth(line))
