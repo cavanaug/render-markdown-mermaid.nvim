@@ -189,6 +189,7 @@ fences, engine cycling), and `alignment.md` (left-to-right graphs with centering
     timeout = 2000, -- per-render subprocess timeout in milliseconds
     cache = true, -- reuse renderer output for unchanged source/options
     hide_source = false,
+    hide_while_editing = false, -- show only the source in Insert, Replace, Visual, and Select mode
     max_block_lines = 200, -- fences longer than this many lines are not rendered
     max_preview_lines = '75%', -- percentage of window height; number of rows, or false for unlimited
     center = true, -- horizontally center diagrams that fit in the available text area

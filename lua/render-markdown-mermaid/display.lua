@@ -58,6 +58,14 @@ local function in_insert_mode()
     return mode:match('^[iR]') ~= nil
 end
 
+local function is_editing(buf)
+    if vim.api.nvim_get_current_buf() ~= buf then return false end
+    local mode = vim.api.nvim_get_mode().mode
+    -- \22 and \19 are blockwise Visual and Select mode.
+    -- ni*: a single Normal command from Insert mode (CTRL-O).
+    return mode:match('^[iRvV\22sS\19]') ~= nil or mode:match('^ni') ~= nil
+end
+
 ---Narrowest text area among the windows showing the buffer, which all share
 ---the same extmarks.
 local function text_width(buf)
@@ -308,6 +316,10 @@ function M.render(buf, config)
 
     vim.api.nvim_buf_clear_namespace(buf, M.ns, 0, -1)
     scroll.begin(buf)
+    if config.hide_while_editing and is_editing(buf) then
+        scroll.finish(buf)
+        return
+    end
     local row = current_row(buf)
     local editing = in_insert_mode()
     local width = resolve_width(config, buf)

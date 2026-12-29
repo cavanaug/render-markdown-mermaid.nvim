@@ -60,6 +60,7 @@ Default values: >
         timeout = 2000,
         cache = true,
         hide_source = false,
+        hide_while_editing = false,
         max_block_lines = 200,
         max_preview_lines = '75%',
         center = true,
@@ -106,6 +107,10 @@ the raw mermaid fence while editing. The default is `above`.
 If `replace = true`, the raw mermaid fence is visually replaced in normal mode
 whenever the cursor is outside that block. Entering that block or entering
 insert mode reveals the source again and falls back to `placement`.
+
+If `hide_while_editing = true`, Insert, Replace, Visual, and Select mode show
+the plain source without any diagram, as |render-markdown.nvim| does by
+default.
 
 `mode` controls whether text renderers use Unicode box-drawing characters
 (`unicode`) or plain ASCII fallback characters (`ascii`). The default is

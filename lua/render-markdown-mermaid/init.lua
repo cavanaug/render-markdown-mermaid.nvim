@@ -126,6 +126,19 @@ function M.setup(opts)
         group = group,
         callback = render_buffer,
     })
+    if M.config.hide_while_editing then
+        -- Previews leave and return with the mode, so skip the debounce. The
+        -- mode itself changes only after InsertEnter, hence the schedule.
+        local function render_now(args)
+            vim.schedule(function() display.render(args.buf, M.config) end)
+        end
+        vim.api.nvim_create_autocmd({ 'InsertEnter', 'InsertLeave' }, { group = group, callback = render_now })
+        vim.api.nvim_create_autocmd('ModeChanged', {
+            group = group,
+            pattern = { '*:[vV\22sS\19]*', '[vV\22sS\19]*:*' },
+            callback = render_now,
+        })
+    end
     vim.api.nvim_create_autocmd('BufDelete', {
         group = group,
         callback = function(args)

@@ -105,6 +105,7 @@ M.default = {
     timeout = 2000,
     cache = true,
     hide_source = false,
+    hide_while_editing = false,
     max_block_lines = 200,
     max_preview_lines = '75%',
     center = true,
