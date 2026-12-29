@@ -2,9 +2,13 @@
 vim.opt.runtimepath:prepend(vim.fn.getcwd())
 local renderer = require('render-markdown-mermaid.renderer')
 local spawn = renderer.render
+-- Stop answering at some point, so that an endless render loop fails a check
+-- instead of hanging Neovim.
+local MAX_REQUESTS = 20
 local requests, failing = 0, false
 renderer.render = function(_, _, _, callback)
     requests = requests + 1
+    if requests > MAX_REQUESTS then return end
     local result = failing and { ok = false, error = 'failed' } or { ok = true, output = { 'diagram' } }
     vim.schedule(function() callback(result) end)
 end
@@ -55,6 +59,21 @@ cases['failed render'] = function(buf)
     vim.uv.now = now
     expect(buf, 'diagram', 'it must be retried after the delay')
     equal(requests, 2, 'one retry must be enough')
+end
+cases['cache=false'] = function(buf)
+    setup({ cache = false })
+    set_diagram(buf, 'A --> Uncached')
+    display.render(buf, plugin.config)
+    expect(buf, 'diagram', 'the diagram must be shown')
+    vim.wait(200, function() return requests > 1 end, 5)
+    display.render(buf, plugin.config)
+    equal(requests, 1, 'an unchanged fence must not be rendered again')
+    set_diagram(buf, 'A --> Changed')
+    display.render(buf, plugin.config)
+    equal(requests, 2, 'a changed fence must be rendered')
+    set_diagram(buf, 'A --> Uncached')
+    display.render(buf, plugin.config)
+    equal(requests, 3, 'results of earlier sources must not be kept')
 end
 cases['cache key'] = function(buf)
     setup()

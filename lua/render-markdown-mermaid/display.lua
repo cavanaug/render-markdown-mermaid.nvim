@@ -9,6 +9,8 @@ local M = {
     timers = {},
 }
 local configs = {}
+-- With `cache = false`, the entries used by the last pass of each buffer.
+local uncached = {}
 -- A failure may be transient, such as a timeout, so do not keep it forever.
 local ERROR_RETRY_MS = 5000
 
@@ -309,6 +311,8 @@ function M.render(buf, config)
     local row = current_row(buf)
     local editing = in_insert_mode()
     local width = resolve_width(config, buf)
+    local last_used = uncached[buf] or {}
+    local used = {}
 
     for _, block in ipairs(blocks(buf)) do
         local start_row, _, end_row = block.code:range()
@@ -317,14 +321,15 @@ function M.render(buf, config)
             local source = fence_source(block, buf)
             if source ~= '' then
                 local key = key_for(source, config, width)
-                local entry = config.cache and cache.get(key) or nil
+                local entry = config.cache and cache.get(key) or used[key] or last_used[key]
                 if not entry then
                     entry = { status = 'pending' }
-                    cache.set(key, entry)
+                    if config.cache then cache.set(key, entry) end
                     start_render(buf, config, source, width, entry)
                 elseif retry_due(entry) then
                     start_render(buf, config, source, width, entry)
                 end
+                used[key] = entry
                 local cursor_inside = cursor_inside_block(row, start_row, end_row)
                 local replacing = config.replace and not editing and not cursor_inside
 
@@ -353,6 +358,7 @@ function M.render(buf, config)
             end
         end
     end
+    uncached[buf] = not config.cache and used or nil
     scroll.finish(buf)
 end
 
@@ -373,6 +379,7 @@ end
 
 function M.clear(buf)
     configs[buf] = nil
+    uncached[buf] = nil
     scroll.clear(buf)
     if vim.api.nvim_buf_is_valid(buf) then
         vim.api.nvim_buf_clear_namespace(buf, M.ns, 0, -1)
